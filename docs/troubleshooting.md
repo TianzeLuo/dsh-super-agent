@@ -31,6 +31,17 @@
 退出并 warn）。`Ctrl+Shift+R` 硬刷新；Network 里 `plugins/??…super-agent/client.js`
 应只有一条（boot combo）。
 
+## 面板聊天区空白（DSH 0.2.3 及更新宿主）
+
+- 症状：面板中间的消息区没有任何气泡，历史消息和刚发的消息都看不到；composer、底部
+  轮数/步数/token 统计、右侧“最近动态”都正常。同一条会话点 `···` →「在会话中打开」
+  能完整显示。
+- 根因：DSH 0.2.3-alpha.1 起官方会话装配是 retain 引用按需保留的 `conversation` facet，面板
+  retain 会话时没声明它，宿主只发布空装配（见 [design.md](design.md) 不变量 34）。
+- 处理：0.18.2 起面板 retain 会带 `facets: { conversation: true }`，旧宿主忽略该字段。
+  仍空白时先确认实际加载的插件版本，再看面板是否给出错误提示；同版本下用 F12 检查
+  `[data-conversation-content]` 内是否有 `[data-slot='conversation.session']` 内容。
+
 ## 文件预览
 
 预览是面板内的一列，不是宿主右栏：官方右栏在 `activePanelId !== null` 时停用，且没有

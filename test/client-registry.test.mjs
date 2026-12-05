@@ -234,8 +234,10 @@ test('服务对象没有 register（旧版 away-notify）时静默跳过', () =>
 
 test('retain 与注册共用同一个来源常量，改名字不会错位', () => {
   assert.match(source, /const PANEL_SOURCE = 'superAgentUi'/)
-  assert.match(source, /sessionsService\.retain\(sessionId, \{ source: PANEL_SOURCE \}\)/)
+  assert.match(source, /sessions\.retain\(sessionId, \{ source: PANEL_SOURCE, facets: PANEL_RETAIN_FACETS \}\)/)
+  assert.match(source, /referenceValue = retainPanelSession\(sessionsService, sessionId\)/)
   assert.match(source, /\{ panelId: PANEL_ID, sources: \[PANEL_SOURCE\] \}/)
+  assert.match(source, /const PANEL_RETAIN_FACETS = Object\.freeze\(\{ conversation: true \}\)/, '0.2.3+ 的空装配回归见 test/panel-retain.test.mjs')
   assert.doesNotMatch(source, /source: 'superAgentUi'/, 'retain 里不该再硬编码来源名')
 })
 

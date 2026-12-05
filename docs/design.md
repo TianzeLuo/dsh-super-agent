@@ -204,6 +204,13 @@
     Router（来源 `superAgentUi`，与面板挂载期的 retain 叠加），面板关着时
     `panelForSession` 仍能命中 `selectPanel(panelId) + showSession` 分支，而不是
     `switchTo → openSession → replaceMain('reveal') → selectPanel(null)`。
+34. **面板 retain 必须声明官方会话装配 facet**：DSH 0.2.3（alpha.1 起），
+    `dsh-client-ui-conversation` 把消息装配改成 retain 引用按需保留的 `conversation`
+    facet——没有任何引用声明它时，宿主只发布**空装配**。面板外壳（composer、底部统计、
+    「思考中」占位）照常渲染、消息区全空，同一条会话「在会话中打开」正常；官方主视图、
+    右栏会话视图、子代理侧栏聊天都声明了它。因此面板自己的 `retainPanelSession()` 必须带
+    `facets: { conversation: true }`（旧宿主忽略该字段，见测试 `test/panel-retain.test.mjs`）；
+    只为归属/通知的常驻 retain 不带，避免每条 Router 会话都一直折叠装配。
 
 ## 4. 事件 intake 算法
 
@@ -691,7 +698,8 @@ Windows 的路径比较不区分大小写，盘符根、Windows/Program Files/Pr
 - 不要在浏览器里直接写 journal；所有写入走 runtime/ensure；
 - 不要把 Router 会话换成自定义消息协议；继续用 `conversation.content`，否则会丢掉
   工具、审批、停止与模型选择。
-- 面板的 retain 来源（`PANEL_SOURCE`）同时用于 `sessions.retain()` 和向 [dsh-away-notify](https://github.com/TianzeLuo/dsh-away-notify)
+- 面板的 retain 来源（`PANEL_SOURCE`）同时用于 `retainPanelSession()` 的
+  `sessions.retain()`（必须带 `conversation` facet，见不变量 34）和向 [dsh-away-notify](https://github.com/TianzeLuo/dsh-away-notify)
   的 `awayNotifyPanels.register()` 登记；改来源名或面板 key 时改常量，别在别处写死名字
   （见不变量 14）。
 
