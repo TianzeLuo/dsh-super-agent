@@ -106,13 +106,14 @@ test('activityCounts splits live, approval, attention and finished rows without 
     task('a', 'blocked-approval', 4),
     task('b', 'blocked', 5),
     task('f', 'failed', 6),
+    task('fd', 'failed', 6, { attentionDismissed: true }),
     task('l', 'lost', 7),
     task('i', 'interrupted', 8),
     task('d', 'idle', 9),
     task('r', 'resumable', 10),
     task('c', 'closed', 11),
   ]
-  assert.deepEqual(activityCounts(rows), { total: 11, active: 3, approval: 1, attention: 4, done: 3 })
+  assert.deepEqual(activityCounts(rows), { total: 12, active: 3, approval: 1, attention: 4, done: 4 })
   assert.deepEqual(activityCounts([]), { total: 0, active: 0, approval: 0, attention: 0, done: 0 })
   assert.deepEqual(activityCounts(undefined), { total: 0, active: 0, approval: 0, attention: 0, done: 0 })
   // 未知状态按“已结束”计，保证四项之和始终等于 total。

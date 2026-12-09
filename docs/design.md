@@ -132,7 +132,10 @@
     6 条，避免“展开=全部”把 100+ 行一次塞进 DOM。同一批行还派生出
     「进行中/等待审批/需处理/已完成」计数，四项之和等于总数。进行中任务额外显示
     最近一次 `tool/call` 的脱敏摘要与开始时间；这是内存投影，turn 结束或任务关闭
-    即清除，重启不恢复。
+    即清除，重启不恢复。异常任务的 `attentionDismissed` 只影响汇总计数，任务再次
+    报告或重新活动时清除；它不改变任务状态，也不阻止 Router 关闭/重试。
+    `task.attention` 事件只写这个标记、不更新 `updatedAt`，忽略历史任务不会把它
+    顶到活动列表最前。
 21. **面板里的文件预览复用官方渲染器，但不假装有右侧栏**：面板占着 `main` 槽，
     `layout.panelInfo.activePanelId` 非空，ui-sidebar-right 的座位整体 `hidden`
     （`visible = activePanelId === null`），`openResource` 的 `require()` 也拿不到屏上
@@ -738,10 +741,11 @@ Windows 的路径比较不区分大小写，盘符根、Windows/Program Files/Pr
 | 审批阻塞 | `test/approval.test.mjs` | `approval/asked`→`blocked-approval`+Router trigger、幂等、`approval/decided` 恢复、60s watchdog 升级一次、策略解析/建议、B 阶段 answerer 工厂、journal 回放 |
 | 重启恢复 | `test/recovery.test.mjs` | 重建 runtime 读回全部任务、会话在→resumable、会话没了→interrupted、closed 不复活、interrupted 用 reuse_task_id 起新 Worker、resumable 续同一会话、旧 journal 兼容 |
 | 附件引用 | `test/attachment-refs.test.mjs` | `msg:last` / `msg:last:<i>` / `msg:<id>` / `msg:<id>:<i>` 解析、越界 part、失效引用、限额、复制失败整体拒绝 |
-| 接线 | `test/plugin.test.mjs` | 工具/提示词、单 Router、subagent 跳过、HTTP 18 条路由、无 cwd ensure、项目清单、租约、重置 generation/Worker 归档、多实例隔离/单锚点/未读 |
+| 接线 | `test/plugin.test.mjs` | 工具/提示词、单 Router、subagent 跳过、HTTP 19 条路由、无 cwd ensure、项目清单、租约、重置 generation/Worker 归档、多实例隔离/单锚点/未读 |
 | 实例 | `test/instances.test.mjs` | 默认迁移、创建/重命名、独立 home、未读持久化、损坏注册表降级 |
 | 活动 | `test/activity.test.mjs` | 进行中优先、同时间戳 tie-break、游标分批、总数、进行中/审批/需处理/已完成计数 |
 | 活动面板 | `test/activity-ui.test.mjs` | 分页/收起状态机、概览计数文案、当前步骤与已运行时长、审批摘要、首次提示条件与本地隐藏 |
+| 活动忽略 | `test/runtime.test.mjs` | 忽略只隐藏汇总、不关闭任务、重复忽略无副作用、新报告后重新计入 |
 | 模型 | `test/models.test.mjs` | 目录展开、allowlist、默认集合、`onlyProvider`/`onlyNames`、默认选择、effort 校验、空匹配警告 |
 | 约定 | `test/agreements.test.mjs` | 全局/项目、append/replace、损坏文件、上限、注入文本 |
 | 规则路由与续用 | `test/rule-routing.test.mjs` | 旧条目兼容、对象与场景、目录版本失效、项目替换顺序、续接与 steer 刷新、失败不写入、预算、停用与场景清空、当前会话候选 |
@@ -761,7 +765,7 @@ Windows 的路径比较不区分大小写，盘符根、Windows/Program Files/Pr
 | 浏览器 | `test/client.test.mjs` | 单文件 loader、id、依赖边界、侧栏/面板/子槽注册、无项目选择器、活动栏/重置/Worker 隐藏契约、实例切换/未读接线 |
 | CLI | `test/cli.test.mjs` | init/enable/emit/status/recall/outbox |
 
-共 572 个用例，全部不需要模型调用；依赖本机条件的用例在条件缺失时跳过。
+共 574 个用例，全部不需要模型调用；依赖本机条件的用例在条件缺失时跳过。
 
 
 ## 17. 端到端验证记录

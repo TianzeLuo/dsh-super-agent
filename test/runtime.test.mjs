@@ -1031,3 +1031,30 @@ test('dispatch reports sibling tasks in the same working directory', async () =>
   assert.equal(other.parallelTasks, undefined, 'different directories are not siblings')
   ctx.runtime.stop()
 })
+
+test('dismissing attention hides the summary without closing the task, and a new report restores it', async () => {
+  const ctx = setupRuntime({ config: { worker: { maxWorkers: 2 }, watchdog: { enabled: false } } })
+  const dispatched = ctx.runtime.dispatch({ title: 'Blocked work', brief: 'Do it' })
+  await tick()
+  const child = ctx.children.get(ctx.store.getTask(dispatched.taskId).workerSessionId)
+  child.finishTurn({ text: 'Need credentials', reason: 'blocked', turn: 1 })
+  await tick()
+
+  assert.equal(ctx.store.getTask(dispatched.taskId).status, 'blocked')
+  assert.equal(ctx.runtime.activityCounts().attention, 1)
+  const updatedAt = ctx.store.getTask(dispatched.taskId).updatedAt
+
+  const dismissed = ctx.runtime.dismissAttention()
+  assert.equal(dismissed.dismissed, 1)
+  assert.equal(dismissed.counts.attention, 0)
+  assert.equal(dismissed.counts.done, 1)
+  assert.equal(ctx.store.getTask(dispatched.taskId).status, 'blocked', 'dismissing does not close or retry the task')
+  assert.equal(ctx.store.getTask(dispatched.taskId).updatedAt, updatedAt, 'dismissing must not reorder the activity list')
+  assert.equal(ctx.runtime.taskDetail(dispatched.taskId).attentionDismissed, true)
+  assert.equal(ctx.runtime.dismissAttention().dismissed, 0, 'dismissing twice is a no-op')
+
+  child.finishTurn({ text: 'Still need credentials', reason: 'blocked', turn: 2 })
+  await tick()
+  assert.equal(ctx.runtime.activityCounts().attention, 1, 'a new report makes the task actionable again')
+  ctx.runtime.stop()
+})

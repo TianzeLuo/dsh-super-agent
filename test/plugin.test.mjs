@@ -215,6 +215,7 @@ test('enabled project installs tools, prompt and HTTP routes on exactly one root
     '/api/super-agent/outbox',
     '/api/super-agent/status',
     '/api/super-agent/ui/activity',
+    '/api/super-agent/ui/activity/dismiss',
     '/api/super-agent/ui/agreements',
     '/api/super-agent/ui/collaboration',
     '/api/super-agent/ui/ensure',
@@ -578,7 +579,7 @@ test('an uninitialized project stays inert', async () => {
   assert.equal(agent.tools.size, 0)
   assert.equal(agent.sections.length, 0)
   // UI 入口必须先于 Router 存在；工具/提示词仍然完全不注册。
-  assert.equal(sys.routes.size, 22)
+  assert.equal(sys.routes.size, 23)
 })
 
 test('UI ensure creates a Router through the generic Session API and focus updates it', async () => {
@@ -1237,4 +1238,14 @@ test('saving a default model set persists profile-wide and seeds new instances',
 
   sys.emit('agent/disposed', { agent: sys.agents.get(first.sessionId) })
   sys.emit('agent/disposed', { agent: sys.agents.get(second.sessionId) })
+})
+
+test('UI activity dismiss route clears the attention summary without closing anything', async () => {
+  const rig = await topicRig()
+  await rig.request('ensure', { instance_id: 'default' })
+  const result = await rig.request('activity/dismiss', {}, { instance_id: 'default' })
+  assert.equal(result.ok, true)
+  assert.equal(result.dismissed, 0)
+  assert.deepEqual(result.counts, { total: 0, active: 0, approval: 0, attention: 0, done: 0 })
+  await rig.close()
 })
