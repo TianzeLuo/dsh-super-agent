@@ -10,7 +10,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { activityPage, activityGroup, compareActivity, sortActivity } from '../lib/activity.js'
+import { activityCounts, activityPage, activityGroup, compareActivity, sortActivity } from '../lib/activity.js'
 import { Store } from '../lib/store.js'
 import { fakeProject, setupRuntime } from './fake-host.mjs'
 
@@ -98,6 +98,29 @@ test('same-timestamp page boundary neither duplicates nor skips', () => {
   assert.equal(new Set(pages.map((row) => row.id)).size, 10)
 })
 
+test('activityCounts splits live, approval, attention and finished rows without double counting', () => {
+  const rows = [
+    task('q', 'queued', 1),
+    task('s', 'starting', 2),
+    task('w', 'working', 3),
+    task('a', 'blocked-approval', 4),
+    task('b', 'blocked', 5),
+    task('f', 'failed', 6),
+    task('l', 'lost', 7),
+    task('i', 'interrupted', 8),
+    task('d', 'idle', 9),
+    task('r', 'resumable', 10),
+    task('c', 'closed', 11),
+  ]
+  assert.deepEqual(activityCounts(rows), { total: 11, active: 3, approval: 1, attention: 4, done: 3 })
+  assert.deepEqual(activityCounts([]), { total: 0, active: 0, approval: 0, attention: 0, done: 0 })
+  assert.deepEqual(activityCounts(undefined), { total: 0, active: 0, approval: 0, attention: 0, done: 0 })
+  // 未知状态按“已结束”计，保证四项之和始终等于 total。
+  const unknown = activityCounts([task('x', 'something-new', 1)])
+  assert.equal(unknown.done, 1)
+  assert.equal(unknown.total, 1)
+})
+
 test('bad cursor falls back to the first page instead of throwing', () => {
   const rows = [task('a', 'idle', 1_000), task('b', 'idle', 2_000)]
   const result = activityPage(rows, { limit: 1, cursor: 'not-a-cursor' })
@@ -134,8 +157,11 @@ test('runtime exposes total plus cursor pages and puts active rows first', async
   assert.equal(snapshot.activityTotal, 6)
   assert.equal(snapshot.activityHasMore, false, 'default snapshot page is 20 and all 6 fit')
 
+  assert.deepEqual(snapshot.activityCounts, { total: 6, active: 2, approval: 1, attention: 1, done: 2 })
+
   const first = ctx.runtime.activityPage({ limit: 2 })
   assert.equal(first.total, 6)
+  assert.deepEqual(first.counts, { total: 6, active: 2, approval: 1, attention: 1, done: 2 })
   assert.equal(first.activity.length, 2)
   assert.equal(first.hasMore, true)
   const second = ctx.runtime.activityPage({ limit: 2, cursor: first.nextCursor })
@@ -145,4 +171,8 @@ test('runtime exposes total plus cursor pages and puts active rows first', async
   assert.equal(third.activity.length, 2)
   assert.equal(third.hasMore, false)
   assert.equal(new Set([...first.activity, ...second.activity, ...third.activity].map((row) => row.id)).size, 6)
+
+  const open = ctx.runtime.activityPage({ includeClosed: false, limit: 10 })
+  assert.equal(open.total, 5, 'includeClosed=false drops only the closed row')
+  assert.deepEqual(open.counts, { total: 5, active: 2, approval: 1, attention: 1, done: 1 })
 })

@@ -8,6 +8,8 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
 
 import { loadClientBundle } from './client-bundle.mjs'
 import { routerContext } from '../lib/prompt.js'
@@ -102,4 +104,57 @@ test('panel badge count uses the server-derived active count', () => {
   })
   assert.equal(summary.tasks, 3, 'lost/interrupted 不计入面板计数')
   assert.equal(summary.lost, 3)
+})
+
+test('router context shows each live task directory and tool, and warns when directories collide', async () => {
+  const project = fakeProject()
+  const ctx = setupRuntime({ project, config: { worker: { maxWorkers: 4 }, watchdog: { enabled: false } } })
+  ctx.runtime.dispatch({ title: 'First', brief: 'A', project: project.id })
+  ctx.runtime.dispatch({ title: 'Second', brief: 'B', project: project.id })
+  await tick()
+  const child = [...ctx.children.values()][0]
+  child.sessionEvent({ type: 'tool/call', callId: 'c1', name: 'bash', arguments: { command: 'npm test' } })
+
+  const prompt = routerContext(ctx.runtime)
+  assert.match(prompt, new RegExp(`@${basename(project.root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+  assert.match(prompt, /bash: npm test/, 'Router should see what the active worker is doing')
+  assert.match(prompt, /Parallel work warning: more than one active Worker writes to .*\(2\)/)
+  assert.match(prompt, /run an integrated check of that directory/)
+  ctx.runtime.stop()
+})
+
+test('closed or idle tasks in the same directory do not raise the parallel warning', async () => {
+  const project = fakeProject()
+  const ctx = setupRuntime({ project, config: { worker: { maxWorkers: 4 }, watchdog: { enabled: false } } })
+  for (const [id, status] of [['tsk_closed0001', 'closed'], ['tsk_idle000001', 'idle']]) {
+    ctx.store.append({
+      t: 'task.created',
+      task: { id, title: id, brief: 'old', cwd: project.root, status, threadIds: [], createdAt: 1_000, updatedAt: 1_000 },
+    })
+  }
+  const active = ctx.runtime.dispatch({ title: 'Current', brief: 'Work', project: project.id })
+  await tick()
+
+  const prompt = routerContext(ctx.runtime)
+  assert.match(prompt, new RegExp(`1 active task\\(s\\): ${active.taskId}\\[`))
+  assert.doesNotMatch(prompt, /Parallel work warning/, 'only live tasks count as parallel writers')
+  assert.doesNotMatch(prompt, /tsk_closed0001|tsk_idle000001/)
+  ctx.runtime.stop()
+})
+
+test('directories with the same last segment but different parents are not parallel siblings', async () => {
+  const project = fakeProject()
+  const ctx = setupRuntime({ project, config: { worker: { maxWorkers: 4 }, watchdog: { enabled: false } } })
+  const firstDir = join(project.root, 'a', 'api')
+  const secondDir = join(project.root, 'b', 'api')
+  mkdirSync(firstDir, { recursive: true })
+  mkdirSync(secondDir, { recursive: true })
+  ctx.runtime.dispatch({ title: 'First API', brief: 'A', cwd: firstDir })
+  ctx.runtime.dispatch({ title: 'Second API', brief: 'B', cwd: secondDir })
+  await tick()
+
+  const prompt = routerContext(ctx.runtime)
+  assert.match(prompt, /2 active task\(s\)/)
+  assert.doesNotMatch(prompt, /Parallel work warning/)
+  ctx.runtime.stop()
 })

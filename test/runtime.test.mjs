@@ -7,7 +7,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -972,5 +972,62 @@ test('focus project validation rejects missing directories and clears explicitly
   assert.equal(ctx.runtime.status('compact').focusProject, ctx.root)
   ctx.runtime.setFocusProject(null)
   assert.equal(ctx.runtime.status('compact').focusProject, undefined)
+  ctx.runtime.stop()
+})
+
+test('a worker tool call becomes live progress in activity and status, then clears with the report', async () => {
+  const ctx = setupRuntime({ config: { watchdog: { enabled: false } } })
+  const dispatched = ctx.runtime.dispatch({ title: 'Run tests', brief: 'Fix and test' })
+  await tick()
+  const child = [...ctx.children.values()][0]
+  child.sessionEvent({
+    type: 'tool/call',
+    callId: 'call-1',
+    name: 'bash',
+    arguments: { command: 'npm test --silent' },
+  })
+
+  const row = ctx.runtime.activity(10, { includeClosed: true }).find((item) => item.id === dispatched.taskId)
+  assert.equal(row.status, 'working')
+  assert.deepEqual({ tool: row.progress.tool, text: row.progress.text }, { tool: 'bash', text: 'npm test --silent' })
+  assert.equal(typeof row.startedAt, 'number')
+  assert.equal(typeof row.progress.at, 'number')
+
+  const snapshot = ctx.runtime.status('compact')
+  const task = snapshot.tasks.find((item) => item.id === dispatched.taskId)
+  assert.equal(task.progress.text, 'npm test --silent')
+
+  // 详情与活动行共享同一份进展，避免两处说法不一致。
+  const detail = ctx.runtime.taskDetail(dispatched.taskId)
+  assert.equal(detail.progress.tool, 'bash')
+
+  // 任务目录内的绝对路径缩成 ./，窄栏里先露出文件名。
+  child.sessionEvent({ type: 'tool/call', callId: 'call-2', name: 'read', arguments: { path: join(ctx.root, 'src', 'cli.js') } })
+  const readRow = ctx.runtime.activity(10, { includeClosed: true }).find((item) => item.id === dispatched.taskId)
+  assert.equal(readRow.progress.text, './src/cli.js')
+
+  child.finishTurn({ text: 'Tests pass', turn: 1 })
+  const after = ctx.runtime.activity(10, { includeClosed: true }).find((item) => item.id === dispatched.taskId)
+  assert.equal(after.progress, undefined, 'a finished turn must not keep advertising its last tool')
+  assert.equal(ctx.runtime.status('compact').tasks.find((item) => item.id === dispatched.taskId).progress, undefined)
+  ctx.runtime.stop()
+})
+
+test('dispatch reports sibling tasks in the same working directory', async () => {
+  const project = fakeProject()
+  const ctx = setupRuntime({ project, config: { worker: { maxWorkers: 4 }, watchdog: { enabled: false } } })
+  const first = ctx.runtime.dispatch({ title: 'First', brief: 'A', project: project.id })
+  const second = ctx.runtime.dispatch({ title: 'Second', brief: 'B', project: project.id })
+  await tick()
+  assert.equal(second.parallelTasks.length, 1)
+  assert.equal(second.parallelTasks[0].taskId, first.taskId)
+  assert.ok(['starting', 'working'].includes(second.parallelTasks[0].status))
+  assert.match(second.parallelWarning, /disjoint file scope/)
+  assert.equal(first.parallelTasks, undefined, 'the first dispatch had no sibling yet')
+
+  const nested = join(project.root, 'nested')
+  mkdirSync(nested, { recursive: true })
+  const other = ctx.runtime.dispatch({ title: 'Elsewhere', brief: 'C', cwd: nested })
+  assert.equal(other.parallelTasks, undefined, 'different directories are not siblings')
   ctx.runtime.stop()
 })

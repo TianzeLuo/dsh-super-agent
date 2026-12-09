@@ -129,7 +129,10 @@
 22. **活动顺序与分页只认数据层**：进行中（queued/starting/working/blocked-approval）
     排在已完成/已关闭之前，组内 `updatedAt` 倒序、同时间戳 `id` 倒序；HTTP 用
     不透明游标分批，面板只切片不排序。标题计数永远是总数，收起后展开恢复默认
-    20 条，避免“展开=全部”把 100+ 行一次塞进 DOM。
+    6 条，避免“展开=全部”把 100+ 行一次塞进 DOM。同一批行还派生出
+    「进行中/等待审批/需处理/已完成」计数，四项之和等于总数。进行中任务额外显示
+    最近一次 `tool/call` 的脱敏摘要与开始时间；这是内存投影，turn 结束或任务关闭
+    即清除，重启不恢复。
 21. **面板里的文件预览复用官方渲染器，但不假装有右侧栏**：面板占着 `main` 槽，
     `layout.panelInfo.activePanelId` 非空，ui-sidebar-right 的座位整体 `hidden`
     （`visible = activePanelId === null`），`openResource` 的 `require()` 也拿不到屏上
@@ -580,6 +583,9 @@ cwd/project、workerSessionId、status、objectiveId、model、createdAt/updated
   启动；pid 死亡或文件损坏则覆盖。
 - **异步竞态**：`dispatch` 返回前只写 queued；`spawnTask` 的每个异步节点都重读
   task，`closed` 直接退出；`close` 会 abort 控制器并 dispose activation。
+- **同目录并发**：插件不按目录加锁或串行化；`dispatch` 只返回同目录的排队/运行
+  任务（`parallelTasks`/`parallelWarning`），Router 上下文标注每个活动任务的目录与
+  当前步骤。文件范围、串行与最终整体验证由 Router 负责。
 - **计时器**：flush/watchdog/inbox 定时器都 `unref()`，不阻止进程退出；`stop()`
   清理全部定时器与监听。
 - **inbox 消费**：`cursor.json` 记录字节偏移；`(source, externalId)` 去重兜底
@@ -734,7 +740,8 @@ Windows 的路径比较不区分大小写，盘符根、Windows/Program Files/Pr
 | 附件引用 | `test/attachment-refs.test.mjs` | `msg:last` / `msg:last:<i>` / `msg:<id>` / `msg:<id>:<i>` 解析、越界 part、失效引用、限额、复制失败整体拒绝 |
 | 接线 | `test/plugin.test.mjs` | 工具/提示词、单 Router、subagent 跳过、HTTP 18 条路由、无 cwd ensure、项目清单、租约、重置 generation/Worker 归档、多实例隔离/单锚点/未读 |
 | 实例 | `test/instances.test.mjs` | 默认迁移、创建/重命名、独立 home、未读持久化、损坏注册表降级 |
-| 活动 | `test/activity.test.mjs` | 进行中优先、同时间戳 tie-break、游标分批、总数 |
+| 活动 | `test/activity.test.mjs` | 进行中优先、同时间戳 tie-break、游标分批、总数、进行中/审批/需处理/已完成计数 |
+| 活动面板 | `test/activity-ui.test.mjs` | 分页/收起状态机、概览计数文案、当前步骤与已运行时长、审批摘要、首次提示条件与本地隐藏 |
 | 模型 | `test/models.test.mjs` | 目录展开、allowlist、默认集合、`onlyProvider`/`onlyNames`、默认选择、effort 校验、空匹配警告 |
 | 约定 | `test/agreements.test.mjs` | 全局/项目、append/replace、损坏文件、上限、注入文本 |
 | 规则路由与续用 | `test/rule-routing.test.mjs` | 旧条目兼容、对象与场景、目录版本失效、项目替换顺序、续接与 steer 刷新、失败不写入、预算、停用与场景清空、当前会话候选 |
@@ -754,7 +761,7 @@ Windows 的路径比较不区分大小写，盘符根、Windows/Program Files/Pr
 | 浏览器 | `test/client.test.mjs` | 单文件 loader、id、依赖边界、侧栏/面板/子槽注册、无项目选择器、活动栏/重置/Worker 隐藏契约、实例切换/未读接线 |
 | CLI | `test/cli.test.mjs` | init/enable/emit/status/recall/outbox |
 
-共 512 个用例，全部不需要模型调用；依赖本机条件的用例在条件缺失时跳过。
+共 572 个用例，全部不需要模型调用；依赖本机条件的用例在条件缺失时跳过。
 
 
 ## 17. 端到端验证记录

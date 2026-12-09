@@ -27,7 +27,7 @@ dsh plugin --profile web add github:TianzeLuo/dsh-super-agent
 | 项 | 值 |
 | --- | --- |
 | DSH | `>=0.2.1`（只写下界） |
-| 验证于 | 插件 0.18.2、DSH 0.2.3-alpha.2 web 冒烟（2026-12-05 UTC）；插件 0.18.1、DSH 0.2.2-rc.3 完整回归（2026-11-18 UTC）；见[兼容记录](docs/compat-matrix.md) |
+| 验证于 | 插件 0.18.2：DSH 0.2.2-rc.5 真实任务（2026-12-09 UTC）、DSH 0.2.3-alpha.2 web 冒烟（2026-12-05 UTC）；插件 0.18.1、DSH 0.2.2-rc.3 完整回归（2026-11-18 UTC）；见[兼容记录](docs/compat-matrix.md) |
 | Node | `>=22.5` |
 | 平台 | web profile；Windows / WSL2 已验证 |
 
@@ -35,6 +35,7 @@ dsh plugin --profile web add github:TianzeLuo/dsh-super-agent
 
 - **两层代理**：Router 判断、Worker 执行，长任务不阻塞对话；面板复用官方会话，消息、审批和平时一致。
 - **任务看板**按实际 Worker 会话归组，各轮报告和验收结论都可以回看，也可以定时唤醒继续跟进。
+- **实时进展**：进行中的任务显示当前步骤与已运行时长，顶部汇总进行中、等待审批、需处理和已完成的数量。
 - **插队 steer**：给在线 Worker 补一句话，默认在它的下一个模型步生效，不必等整轮跑完。
 - **会话附件引用**：当前 Router 会话里粘贴或上传的图片、文件可直接交给 Worker，不用先另存。
 - **默认 Worker 模型集合**：在模型面板勾选后「设为默认」，新实例和新会话继承，不再默认全选。

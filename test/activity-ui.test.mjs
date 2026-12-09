@@ -98,3 +98,74 @@ test('empty activity has no more button and a finished batch reports all loaded'
   assert.equal(activityListSummary(list).allLoaded, true)
   assert.equal(activityListSummary(list).canLoadMore, false)
 })
+
+test('activity summary lists only non-zero buckets in a stable order', () => {
+  const { activitySummaryParts, DICT, format } = internals
+  const t = (key) => DICT.zh[key] ?? key
+  assert.deepEqual(activitySummaryParts({ total: 4, active: 1, approval: 1, attention: 0, done: 2 }, t), [
+    format(t, 'activitySummaryActive', { n: 1 }),
+    format(t, 'activitySummaryApproval', { n: 1 }),
+    format(t, 'activitySummaryDone', { n: 2 }),
+  ])
+  assert.deepEqual(activitySummaryParts({ total: 0, active: 0, approval: 0, attention: 0, done: 0 }, t), [])
+  assert.deepEqual(activitySummaryParts(undefined, t), [])
+  assert.deepEqual(activitySummaryParts({ attention: 2 }, t), [format(t, 'activitySummaryAttention', { n: 2 })])
+})
+
+test('activity rows show the current step, approval reason and elapsed time only while live', () => {
+  const { activityProgressLine, taskElapsedSeconds, formatElapsed, activityIsLive, DICT } = internals
+  const t = (key) => DICT.zh[key] ?? key
+  const working = { status: 'working', progress: { tool: 'bash', text: 'npm test' }, startedAt: 1_000 }
+  assert.equal(activityProgressLine(working, t), 'bash: npm test')
+  assert.equal(activityProgressLine({ status: 'starting', progress: { tool: 'read', text: 'src/app.js' } }, t), 'read: src/app.js')
+  assert.equal(activityProgressLine({ status: 'idle', progress: { tool: 'bash', text: 'npm test' } }, t), '')
+  assert.equal(activityProgressLine({ status: 'working' }, t), '')
+  assert.equal(
+    activityProgressLine({ status: 'blocked-approval', pendingApproval: { summary: 'npm publish' } }, t),
+    '等待审批：npm publish',
+  )
+
+  assert.equal(activityIsLive('working'), true)
+  assert.equal(activityIsLive('blocked-approval'), true)
+  assert.equal(activityIsLive('idle'), false)
+
+  assert.equal(taskElapsedSeconds({ startedAt: 1_000 }, 61_000), 60)
+  assert.equal(taskElapsedSeconds({}, 61_000), undefined)
+  assert.equal(taskElapsedSeconds({ startedAt: 'nope' }, 61_000), undefined)
+  assert.equal(formatElapsed(9, t), '9 秒')
+  assert.equal(formatElapsed(90, t), '1 分钟')
+  assert.equal(formatElapsed(3_900, t), '1 小时 5 分')
+})
+
+test('the first-run starter is dismissed through storage and tolerates a blocked store', () => {
+  const { starterDismissed, dismissStarter } = internals
+  const data = new Map()
+  const storage = {
+    getItem: (key) => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => { data.set(key, String(value)) },
+  }
+  assert.equal(starterDismissed(storage), false)
+  dismissStarter(storage)
+  assert.equal(starterDismissed(storage), true)
+
+  const blocked = {
+    getItem() { throw new Error('blocked') },
+    setItem() { throw new Error('blocked') },
+  }
+  assert.equal(starterDismissed(blocked), false)
+  assert.doesNotThrow(() => dismissStarter(blocked))
+})
+
+test('the first-run starter only appears for a ready, empty, not-yet-used instance', () => {
+  const { starterVisible } = internals
+  const fresh = { ready: true, status: { activityTotal: 0, counts: { batches: 0 } }, error: '', hasSession: true, dismissed: false }
+  assert.equal(starterVisible(fresh), true)
+  assert.equal(starterVisible({ ...fresh, dismissed: true }), false)
+  assert.equal(starterVisible({ ...fresh, hasSession: false }), false)
+  assert.equal(starterVisible({ ...fresh, error: 'boom' }), false)
+  assert.equal(starterVisible({ ...fresh, ready: false }), false)
+  assert.equal(starterVisible({ ...fresh, status: undefined }), false)
+  assert.equal(starterVisible({ ...fresh, status: { activityTotal: 2, counts: { batches: 0 } } }), false)
+  assert.equal(starterVisible({ ...fresh, status: { activityTotal: 0, counts: { batches: 1 } } }), false)
+  assert.equal(starterVisible({ ...fresh, status: {} }), true, 'missing counters default to zero')
+})
