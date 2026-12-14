@@ -667,6 +667,9 @@ node bin/super-agent.mjs config
   queued 任务自动补位。idle Worker 可供 steer/Thread 直通。
 - `channels.<name>.maxWords`：`superagent_tell` 硬上限；`0` 表示不限。
 - `redact`：进入 journal 前遮盖常见 key/token；不是安全边界。
+- `router.guardExecutionTools`：默认启用，限制 Router 直接执行命令或编辑文件；正常操作由 Worker 执行。
+  `router.guardTools` 可替换默认拦截清单。升级到 DSH 0.3 后，自定义清单可用 `apply_patch`
+  覆盖新版补丁工具。
 - `models.allowed`：Router 唯一可选的 Worker 模型；空数组时优先按
   `models.defaults`，没有再按 `onlyProvider` / `onlyNames` 过滤，最后才跟随宿主
   全部目录。面板会显示过滤原因和“DSH 共 N 个”的总数。`default` 必须是 allowlist

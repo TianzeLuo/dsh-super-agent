@@ -2,9 +2,13 @@
 
 支持 DSH `>=0.2.1`、Node `>=22.5`；下界沿用此前已验证的宿主版本，不声明上界。
 新宿主版本至少重新运行语法／离线检查和真实页面冒烟验证。
+运行 DSH 0.3.0-rc.1 时，还要满足宿主自身的 Node 下界。DSH 0.2.1-rc.5 早于
+`0.2.1`，实测标准安装规则会跳过插件。[DSH 0.3.0-rc.1 发布说明](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1)
 
 | 日期（UTC） | 环境 | 已验证范围 | 结论 |
 | --- | --- | --- | --- |
+| 2026-12-14 | 本机 WSL2 DSH 0.3.0-rc.1、Node 24.22.3、独立 web profile、Qoder 的 dfmodel 与本地 mock | Router 新版编辑守卫、模型目录、显式记忆模型、派工回报及重启 | `apply_patch` 的空补丁探针由 Router 守卫拒绝。候选包可选定目录中的模型，Worker 正常回报，真实 Qoder 完成批量保存和修订、撤回、空闲整理与分身隔离。重启后在浏览器记忆面板核对模拟写入并截图。588 项离线回归，Windows 581 通过／7 跳过，WSL2 583 通过／5 跳过。 |
+| 2026-12-14 | DSH 0.2.3-alpha.2、WSL2 Node 24.22.3、独立 web profile、本地 mock | 旧代 Router 守卫与模型目录 | Router 的 `bash` 探针被拒绝。旧版模型目录仍可用于显式选择记忆模型，Worker 正常回报，重启后能读回记忆。 |
 | 2026-12-14 | DSH 0.2.2-rc.5、WSL2 Node 24.21.0、独立 web profile、Qoder 的 dfmodel、headless Chromium | 重复事实归并、原 ID 更正及读取、跨分身隔离、撤回与恢复、归档面板跳转 | 更正与归并合并为一次集合写入，持久化重读可区分当前值与历史值。两个作用域的事实分开保存，另一分身查询私人旧 ID 得到零条。1280 与 390 像素宽视口均可从归档跳到当前事实。587 项离线回归，Windows 580 通过／7 跳过，WSL2 585 通过／2 跳过；见[场景验证](memory-evaluation.md)。 |
 | 2026-12-14 | DSH 0.2.2-rc.5、WSL2 Node 24.21.0、独立 web profile、Qoder 的 dfmodel | 记忆 Worker 与原版对照，批量保存、修订与撤回、跨分身读取、空闲提炼、中文指代 | 带实现、独立复核和原 Worker 续接的真实任务中，Router 两轮记忆工具调用合计 6 次降至 2 次。新分身读取新版事实，后台提炼保留长期约定。中文“本分身”经修正后只在当前范围保存。580 项离线回归，Windows 573 通过／7 跳过，WSL2 578 通过／2 跳过；见[场景验证](memory-evaluation.md)。 |
 | 2026-12-09 | DSH 0.2.2-rc.5（本地安装、独立 `DSH_HOME` 与 `DSH_SUPER_AGENT_HOME`）、WSL2 Node 24.21.0、headless Chromium、web profile、Qoder 的 dfmodel | 0.18.2 运行中任务进展与已运行时长、活动概览计数、首次使用提示与空列表说明、同目录并行提示、任务详情审批入口、历史「需处理」一键忽略 | 3 个并行 Worker（约 3 分）与 6 个并行 Worker（4 个并发 + 2 个排队，约 11 分）均完成；面板逐行显示 `tool: 摘要` 和时长，汇总为 `N active · N done`，同目录派工返回 `parallelTasks` 并被 Router 用于切分文件范围。独立实例（无任务/无 Router 回合）显示可关闭的起点提示。注入两天前的失败任务后，汇总出现「1 需处理」；点击「忽略」后变为「0 需处理」、任务仍为失败且 `updatedAt`/列表位置不变，重启后仍保持忽略。离线回归 574 项：572 通过、2 项按本机条件跳过；语法检查通过。 |

@@ -108,12 +108,13 @@ function fakeCordis() {
   }
 }
 
-function fakeAgent({ id, cwd, subagent = false }) {
+function fakeAgent({ id, cwd, subagent = false, nativeGuard = false }) {
   const handlers = new Map()
   const tools = new Map()
   const sections = []
   const contexts = []
   const messages = []
+  const toolGuards = new Set()
   const ctx = {
     on(event, handler) {
       if (!handlers.has(event)) handlers.set(event, new Set())
@@ -130,7 +131,8 @@ function fakeAgent({ id, cwd, subagent = false }) {
       return handlers.get(event)?.size ?? 0
     },
     get(name) {
-      return name === 'subagents' ? subagents : undefined
+      if (name === 'subagents') return subagents
+      if (name === 'tools' && nativeGuard) return ctx.tools
     },
     inject(names, callback) {
       callback(ctx)
@@ -152,6 +154,10 @@ function fakeAgent({ id, cwd, subagent = false }) {
       },
     },
   }
+  if (nativeGuard) ctx.tools.guard = (guard) => {
+    toolGuards.add(guard)
+    return () => toolGuards.delete(guard)
+  }
   const agent = {
     id,
     status: 'idle',
@@ -159,6 +165,7 @@ function fakeAgent({ id, cwd, subagent = false }) {
     session: { header: { id, cwd, ...(subagent ? { origin: 'subagent', delegationDepth: 1 } : {}) } },
     messages,
     tools,
+    toolGuards,
     sections,
     contexts,
     followup(message) {
@@ -175,6 +182,24 @@ const subagents = {
     throw new Error('not used in this test')
   },
 }
+
+test('Router uses the host tool guard for apply_patch without blocking dispatch or ordinary agent edits', async () => {
+  const root = project()
+  const sys = fakeCordis()
+  apply(sys.root)
+  const router = fakeAgent({ id: 'native-router', cwd: root, nativeGuard: true })
+  const ordinary = fakeAgent({ id: 'native-ordinary', cwd: bareProject(), nativeGuard: true })
+  for (const agent of [router, ordinary]) {
+    sys.agents.set(agent.id, agent)
+    await sys.emit('agent/created', { agent })
+  }
+  assert.equal(router.ctx.count('tools/pre-execute'), 0)
+  assert.ok([...router.toolGuards].some((guard) => /directly \(apply_patch\)/.test(guard({ tool: { name: 'apply_patch' } }) ?? '')))
+  assert.ok([...router.toolGuards].every((guard) => guard({ tool: { name: 'superagent_dispatch' } }) === undefined))
+  assert.equal(ordinary.toolGuards.size, 0)
+  await Promise.all(sys.effects.map((dispose) => dispose()))
+  assert.equal(router.toolGuards.size, 0)
+})
 
 test('enabled project installs tools, prompt and HTTP routes on exactly one root agent', async () => {
   const root = project()
@@ -208,6 +233,12 @@ test('enabled project installs tools, prompt and HTTP routes on exactly one root
   // 两个 pre-execute 监听：confirmation 守卫 + 宿主 goal 工具拒绝（假宿主没有
   // tools.guard，因此走 pre-execute 兜底）。真实宿主优先用 tools.guard。
   assert.equal(first.ctx.count('tools/pre-execute'), 2)
+  for (const call of [{ name: 'apply_patch' }, { tool: { name: 'apply_patch' } }, { toolName: 'apply_patch' }, { name: 'edit' }]) {
+    const outcomes = first.ctx.results('tools/pre-execute', call, () => 'continued')
+    assert.ok(outcomes.some((result) => result?.kind === 'deny' && /does not execute tasks directly/.test(result.reason)))
+  }
+  const dispatchOutcomes = first.ctx.results('tools/pre-execute', { tool: { name: 'superagent_dispatch' } }, () => 'continued')
+  assert.deepEqual(dispatchOutcomes, ['continued', 'continued'])
   assert.ok(existsSync(join(root, '.dsh', 'super-agent', 'journal.jsonl')))
   assert.ok(existsSync(join(root, '.dsh', 'super-agent', 'owner.json')))
   assert.deepEqual([...sys.routes.keys()].sort(), [
@@ -265,7 +296,7 @@ test('enabled project installs tools, prompt and HTTP routes on exactly one root
   sys.emit('agent/disposed', { agent: third })
 })
 
-async function topicRig(home = mkdtempSync(join(tmpdir(), 'dsh-super-agent-topic-host-')), persisted = new Map(), catalog) {
+async function topicRig(home = mkdtempSync(join(tmpdir(), 'dsh-super-agent-topic-host-')), persisted = new Map(), catalog, catalogService = 'session') {
   const sys = fakeCordis()
   const modelCalls = []
   sys.scoped.agentDefaultModel = { currentSelection: () => ({ provider: 'fixture', model: 'memory' }) }
@@ -294,10 +325,11 @@ async function topicRig(home = mkdtempSync(join(tmpdir(), 'dsh-super-agent-topic
       return { sessionId }
     },
     async resolveAgent(id) { return { agent: await activate(id) } },
-    ...(catalog ? { async modelCatalog() { return catalog } } : {}),
+    ...(catalog && catalogService === 'session' ? { async modelCatalog() { return catalog } } : {}),
     async rename() {},
     async prompt() {},
   }
+  if (catalog && catalogService === 'model') sys.scoped.modelController = { async catalog() { return catalog } }
   apply(sys.root, { superAgentHome: home })
   const request = async (path, body, query = {}, expectedStatus = 200) => {
     const url = new URL(`http://127.0.0.1/api/super-agent/ui/${path}`)
@@ -347,9 +379,11 @@ test('memory model settings persist per instance, validate against the host cata
   assert.equal((await rig.request('topics', undefined, { instance_id: other.id })).memory.review.modelSelection, null)
   await rig.close()
 
-  const restored = await topicRig(rig.home, rig.persisted, catalog)
+  const restored = await topicRig(rig.home, rig.persisted, catalog, 'model')
   await restored.request('ensure', { instance_id: 'default' })
   assert.deepEqual((await restored.request('topics', undefined, query)).memory.review.modelSelection, selected)
+  const upgradedOptions = await restored.request('topics', undefined, { ...query, memory_models: '1' })
+  assert.deepEqual(upgradedOptions.models.map(({ provider, model }) => ({ provider, model })), [worker, { provider: 'curator', model: 'memory' }])
   await restored.request('topics', configure({ provider: selected.provider, model: selected.model }), query)
   await restored.request('topics', organize, query)
   assert.deepEqual(restored.modelCalls.at(-1), { ...selected, reasoningEffort: 'medium' })

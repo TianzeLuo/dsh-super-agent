@@ -636,7 +636,7 @@ Agent 与附件来源，不改写全局 `runtime.agent`。任务、报告、审�
 | HTTP | `/api` 前缀，走宿主浏览器鉴权；ingest/status/outbox + 面板 ensure/state/reset/activity/task/steer/models/agreements/schedules + 实例 list/create/active/rename（focus 仅兼容） | 不额外做 HMAC；需要时由反向代理加 |
 | UI 入口 | ensure 不要求 cwd；在实例 home 创建普通 Session；默认实例复用锚点 Workspace，新实例只建独立子目录；不借用/自动配置用户项目 | 不提供任意文件管理；实例 home 显式 `enabled:false` 时拒绝 |
 | 频道 | 插件不持有 IM/GitHub 凭据；只写 outbox | 桥接器自己负责鉴权与重试 |
-| Router 越权 | 默认开启 `guardExecutionTools`，拦截 bash/write/edit | 只在本插件安装的 agent scope；可显式关闭 |
+| Router 直接执行 | 默认开启 `guardExecutionTools`，拦截命令执行及 `write`、`edit`、`apply_patch` 等文件编辑工具 | 约束插件管理的协调会话，可显式关闭 |
 | Worker 越权 | Router 项目内 subagent；项目外普通 Session，落在目标项目的 workspace-write 根；UI 的 Router 在独立 workspace，所以用户项目任务都用普通 Session；提示词要求不直接联系人、不臆造批准 | Worker 仍有完整工具，不是沙箱；普通 Session 使用宿主默认审批 |
 
 Windows 上 `%LOCALAPPDATA%\dsh-super-agent\workspace` 是合法默认数据根，
