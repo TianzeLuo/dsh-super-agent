@@ -499,6 +499,23 @@ test('one scoped memory request atomically corrects, archives and adds facts thr
   ctx.runtime.stop()
 })
 
+test('a rejected Worker plan cannot fall back to individual writes for the same human input', async () => {
+  const ctx = setup()
+  const tool = ctx.aTools.get('superagent_memory')
+  const capture = (id, content) => ctx.runtime.captureTopicInput(ctx.a.id, [{ id, role: 'user', content }])
+  capture('merge', 'Merge the existing release facts in this conversation.')
+  const complete = ctx.runtime.models.complete
+  ctx.runtime.models.complete = async () => { throw new Error('Fixture rejected the evidence.') }
+  await assert.rejects(tool.execute({ action: 'request' }), /rejected the evidence/)
+  await assert.rejects(tool.execute({ action: 'save', key: 'partial', text: 'Partial fallback write.' }), /cannot be applied through individual edits/)
+  assert.deepEqual(ctx.topics.get(ctx.a.id).memory, [])
+  ctx.runtime.models.complete = complete
+  capture('later', 'Please remember a different fact.')
+  const saved = await tool.execute({ action: 'save', key: 'later', text: 'Later compatible write.' })
+  assert.equal(saved.entry.source.messageId, 'later')
+  ctx.runtime.stop()
+})
+
 test('workers use the same bounded selection, retain late critical conditions and exclude another topic local facts', async () => {
   const ctx = setup()
   ctx.runtime.config.context = { maxChars: 2600 }

@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TopicRegistry } from '../lib/topics.js'
-import { MEMORY_LIMITS } from '../lib/memory.js'
+import { MEMORY_LIMITS, changeMemory, readMemories } from '../lib/memory.js'
+import { memorySnapshot } from '../lib/memory-review.js'
 import { renderAgreements } from '../lib/agreements.js'
 
 function setup() {
@@ -55,6 +56,37 @@ test('archive withdraws even an important fact from defaults and context; restor
   assert.equal(loaded.memoryAction(a.id, { action: 'read', include_archived: true }).entries[0].status, 'archived')
   loaded.memoryAction(a.id, { action: 'restore', id: entry.id, expected_revision: archived.revision })
   assert.match(loaded.context(a.id), /Temporary approval/)
+})
+
+test('merged ids resolve through later merges and revisions after restart, with explicit access to original history', () => {
+  const { home, registry, a, b, save } = setup()
+  const first = save('release.first', 'Original wording: release requires approval.')
+  const second = save('release.second', 'Temporary duplicate: release requires approval.')
+  const canonical = save('release.canonical', 'Release requires written approval.')
+  for (const [from, to] of [[first, second], [second, canonical]]) {
+    const entries = registry.get(a.id).memory
+    const plan = changeMemory(entries, { action: 'archive', id: from.id, expected_revision: from.revision }, { kind: 'consolidation', replacementId: to.id }, 200)
+    registry.commitMemoryReview(a.id, 'topic', memorySnapshot(entries), plan.entries, {})
+  }
+  const loaded = new TopicRegistry(home)
+  const edit = loaded.memoryAction(a.id, { action: 'save', id: canonical.id, expected_revision: canonical.revision, text: 'Release requires written maintainer approval.' }).entry
+  const redirected = loaded.memoryAction(a.id, { action: 'read', id: first.id }).entries[0]
+  assert.deepEqual([redirected.id, redirected.redirected_from, redirected.text, redirected.revision], [edit.id, first.id, edit.text, 2])
+  const older = loaded.memoryAction(a.id, { action: 'read', id: first.id, include_archived: true, include_history: true }).entries[0]
+  assert.equal(older.text, first.text)
+  assert.equal(older.history[0].text, first.text)
+  assert.equal(older.source.replacementId, second.id)
+  assert.deepEqual(loaded.memoryAction(b.id, { action: 'read', id: first.id }).entries, [])
+  assert.deepEqual(loaded.memoryView(a.id).topic.find((row) => row.id === first.id).replacement, { id: edit.id, key: edit.key })
+  loaded.memoryAction(a.id, { action: 'archive', id: edit.id, expected_revision: edit.revision })
+  assert.deepEqual(loaded.memoryAction(a.id, { action: 'read', id: first.id }).entries, [])
+})
+
+test('exact-id reads do not follow malformed cross-scope or circular links', () => {
+  const first = { id: 'mem_a', key: 'first', text: 'Stale text.', status: 'archived', source: { replacementId: 'mem_b' } }
+  const second = { id: 'mem_b', key: 'second', text: 'Other stale text.', status: 'archived', source: { replacementId: 'mem_a' } }
+  assert.deepEqual(readMemories([first, second], [], { id: first.id }).entries, [])
+  assert.deepEqual(readMemories([first], [{ ...second, status: 'active' }], { id: first.id }).entries, [])
 })
 
 test('local facts override same-name shared facts only in that topic; neither leaks to another local scope', () => {

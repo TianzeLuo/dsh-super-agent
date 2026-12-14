@@ -5,6 +5,7 @@
 
 | 日期（UTC） | 环境 | 已验证范围 | 结论 |
 | --- | --- | --- | --- |
+| 2026-12-14 | DSH 0.2.2-rc.5、WSL2 Node 24.21.0、独立 web profile、Qoder 的 dfmodel、headless Chromium | 重复事实归并、原 ID 更正及读取、跨分身隔离、撤回与恢复、归档面板跳转 | 更正与归并合并为一次集合写入，持久化重读可区分当前值与历史值。两个作用域的事实分开保存，另一分身查询私人旧 ID 得到零条。1280 与 390 像素宽视口均可从归档跳到当前事实。587 项离线回归，Windows 580 通过／7 跳过，WSL2 585 通过／2 跳过；见[场景验证](memory-evaluation.md)。 |
 | 2026-12-14 | DSH 0.2.2-rc.5、WSL2 Node 24.21.0、独立 web profile、Qoder 的 dfmodel | 记忆 Worker 与原版对照，批量保存、修订与撤回、跨分身读取、空闲提炼、中文指代 | 带实现、独立复核和原 Worker 续接的真实任务中，Router 两轮记忆工具调用合计 6 次降至 2 次。新分身读取新版事实，后台提炼保留长期约定。中文“本分身”经修正后只在当前范围保存。580 项离线回归，Windows 573 通过／7 跳过，WSL2 578 通过／2 跳过；见[场景验证](memory-evaluation.md)。 |
 | 2026-12-09 | DSH 0.2.2-rc.5（本地安装、独立 `DSH_HOME` 与 `DSH_SUPER_AGENT_HOME`）、WSL2 Node 24.21.0、headless Chromium、web profile、Qoder 的 dfmodel | 0.18.2 运行中任务进展与已运行时长、活动概览计数、首次使用提示与空列表说明、同目录并行提示、任务详情审批入口、历史「需处理」一键忽略 | 3 个并行 Worker（约 3 分）与 6 个并行 Worker（4 个并发 + 2 个排队，约 11 分）均完成；面板逐行显示 `tool: 摘要` 和时长，汇总为 `N active · N done`，同目录派工返回 `parallelTasks` 并被 Router 用于切分文件范围。独立实例（无任务/无 Router 回合）显示可关闭的起点提示。注入两天前的失败任务后，汇总出现「1 需处理」；点击「忽略」后变为「0 需处理」、任务仍为失败且 `updatedAt`/列表位置不变，重启后仍保持忽略。离线回归 574 项：572 通过、2 项按本机条件跳过；语法检查通过。 |
 | 2026-12-05 | DSH 0.2.3-alpha.2（本地安装、独立 `DSH_HOME` 与 `DSH_SUPER_AGENT_HOME`）、WSL2 Node 24.21.0、headless Chromium、web profile | 0.18.2 面板消息区渲染；0.18.1 对照 | 同一个 alpha.2 宿主、同一条合成会话：0.18.1 面板消息区空白，只有 composer 与「1 turns 1 steps」统计更新；0.18.2 正常显示两条问答和每条 Usage。模型请求指向本地 mock Messages 服务，未调用真实模型；未在 macOS 桌面端复测。离线回归 560 项通过、2 项跳过，语法检查通过。 |

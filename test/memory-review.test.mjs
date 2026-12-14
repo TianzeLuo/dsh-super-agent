@@ -68,6 +68,81 @@ test('organization updates the same fact, archives redundancy, keeps qualifiers 
   assert.equal(f.data.checks.length, 1, 'a no-op requires no evidence model call')
 })
 
+test('a reviewed merge audits the final replacement and preserves the archived body and prior revision', async () => {
+  const canonical = fact('release.gate', 'Verify on Windows and Linux.')
+  const duplicated = fact('release.old', 'Verify on both systems and get written approval before publishing.')
+  const merge = { action: 'merge', id: duplicated.id, replacement_id: canonical.id,
+    evidence: [`memory:${duplicated.id}`, `memory:${canonical.id}`], reason: 'Merge into the established release gate.' }
+  const f = fixture({ entries: [canonical, duplicated], generate: (request, data) => {
+    if (data.calls.length === 1) return JSON.stringify({ operations: [merge] })
+    assert.match(JSON.parse(request.input).validation_feedback, /written approval/)
+    return JSON.stringify({ operations: [merge, operation(canonical, 'Verify on Windows and Linux and get written approval before publishing.', [`memory:${canonical.id}`, `memory:${duplicated.id}`])] })
+  }, verify: (input, data) => {
+    assert.equal(data.entries[1].status, 'active', 'wait for the entire plan review')
+    if (data.checks.length === 1) return JSON.stringify({ checks: [{ index: 1, supported: false, reason: 'Replacement lost written approval.' }] })
+    assert.match(input.changes[0].replacement.text, /written approval/)
+    assert.equal(input.changes[0].replacement.id, canonical.id)
+    assert.equal(input.changes[0].action, 'merge')
+    return approved(input)
+  } })
+  await f.manager.organize('topic:a', { manual: true })
+  assert.equal(f.data.entries[0].revision, 2)
+  assert.deepEqual(f.data.entries[1].source.evidence, merge.evidence)
+  assert.equal(f.data.entries[1].source.replacementId, canonical.id)
+  assert.equal(f.data.entries[1].status, 'archived')
+  assert.equal(f.data.entries[1].text, duplicated.text)
+  assert.equal(f.data.entries[1].history[0].revision, duplicated.revision)
+})
+
+test('merge targets cannot refer to another scope, themselves, withdrawn or less important records', () => {
+  const from = { ...fact('production.old', 'Production requires approval.'), priority: 'important' }
+  const to = fact('production', from.text)
+  const evidence = memoryEvidence([message('u2', 'Merge the exact duplicates.')])
+  const archive = (destination) => ({ action: 'merge', id: from.id, replacement_id: destination, evidence: [`memory:${from.id}`, `memory:${destination}`], reason: 'Same fact.' })
+  assert.throws(() => applyMemoryOperations([from, to], { operations: [archive('mem_other_scope')] }, evidence, {}, 30), /unsupported evidence/)
+  assert.throws(() => applyMemoryOperations([from, to], { operations: [archive(from.id)] }, evidence, {}, 30), /different visible replacement/)
+  assert.throws(() => applyMemoryOperations([from, to], { operations: [archive(to.id)] }, evidence, {}, 30), /at least as important/)
+  const withdraw = { action: 'archive', id: to.id, evidence: ['u2'], reason: 'Withdraw the destination.' }
+  assert.throws(() => applyMemoryOperations([from, { ...to, priority: 'important' }], { operations: [archive(to.id), withdraw] }, evidence, {}, 30), /retained replacement/)
+  assert.throws(() => applyMemoryOperations([from, to], { operations: [withdraw] }, evidence, {}, 30), /Use merge with replacement_id/)
+})
+
+test('an explicit merge can repair a proposal that would simply archive the duplicate', async () => {
+  const canonical = fact('audit.canonical', 'Store the approved audit record IDs.')
+  const duplicate = fact('audit.copy', 'Retain IDs of the audit records marked approved.')
+  const human = { id: 'u2', role: 'user', text: 'Merge audit.copy into audit.canonical.' }
+  const evidence = ['u2']
+  const archive = { action: 'archive', id: duplicate.id, evidence, reason: 'Merge duplicate.' }
+  const f = fixture({ entries: [canonical, duplicate], generate: (request, data) => {
+    if (data.calls.length === 1) return JSON.stringify({ reason: 'Consolidate memories.', operations: [archive] })
+    assert.match(JSON.parse(request.input).validation_feedback, /use merge/i)
+    return JSON.stringify({ reason: 'Consolidate memories.', operations: [{ ...archive, action: 'merge', replacement_id: canonical.id }] })
+  }, verify: (input, data) => {
+    assert.equal(data.entries[1].status, 'active')
+    if (input.changes[0].action === 'archive') return JSON.stringify({ checks: [{ index: 1, supported: false, reason: 'Use merge for the requested consolidation.' }] })
+    return approved(input)
+  } })
+  const result = await f.manager.request('topic:a', {}, human, () => {})
+  assert.equal(f.data.checks.length, 2)
+  assert.equal(result.entries[0].replacement_id, canonical.id)
+  assert.equal(f.data.entries[1].source.replacementId, canonical.id)
+  assert.deepEqual(f.data.entries[1].source.evidence, ['u2', `memory:${duplicate.id}`, `memory:${canonical.id}`])
+})
+
+test('resubmitting identical text under a new key is rejected and repairs to an unchanged cursor', async () => {
+  const current = fact('audit.count', 'The audit contains 640 synthetic sessions.')
+  const f = fixture({ entries: [current], generate: (request, data) => {
+    if (data.calls.length === 1) return JSON.stringify({ operations: [{ action: 'save', key: 'audit.other', text: current.text, evidence: ['u1'], reason: 'Repeated fact.' }] })
+    assert.match(JSON.parse(request.input).validation_feedback, /already contains the same text/)
+    return JSON.stringify({ operations: [], reason: 'Already recorded.' })
+  } })
+  const result = await f.manager.organize('topic:a')
+  assert.equal(result.review.outcome, 'unchanged')
+  assert.equal(result.review.cursor, 'u1')
+  assert.equal(f.data.checks.length, 0)
+  assert.deepEqual(f.data.entries, [current])
+})
+
 test('invalid plans cannot partially change memory, expand scope or resurrect archived facts', () => {
   const old = fact('policy', 'Keep the original qualification.')
   const archived = changeMemory([old], { action: 'archive', id: old.id, expected_revision: 1 }, {}, 20).entry
