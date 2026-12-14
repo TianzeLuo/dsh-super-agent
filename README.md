@@ -27,7 +27,7 @@ dsh plugin --profile web add github:TianzeLuo/dsh-super-agent
 | 项 | 值 |
 | --- | --- |
 | DSH | `>=0.2.1`（只写下界） |
-| 验证于 | 开发版：DSH 0.3.0-rc.1 / 0.2.3-alpha.2 标准 web profile，DSH 0.2.2-rc.5 记忆 Worker 真实任务（2026-12-14 UTC）。见[兼容记录](docs/compat-matrix.md) |
+| 验证于 | Super-agent 0.19.0：DSH 0.3.0-rc.1 标准 web profile。本次开发还验证了 0.2.3-alpha.2 标准 web profile 和 0.2.2-rc.5 记忆 Worker 真实任务（2026-12-14 UTC）。见[兼容记录](docs/compat-matrix.md) |
 | Node | 插件要求 `>=22.5`。DSH 0.3.0-rc.1 另要求 Node 24.22.3 及以上的 24.x，或 Node 26.13.1 及以上版本。 |
 | 平台 | web profile；Windows / WSL2 已验证 |
 

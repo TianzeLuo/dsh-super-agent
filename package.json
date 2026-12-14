@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent",
-  "version": "0.18.2",
+  "version": "0.19.0",
   "private": true,
   "description": "DSH plugin: independent agent chats, primary coordination, durable task handoffs and scoped group collaboration on one Router/Worker runtime.",
   "type": "module",
@@ -28,6 +28,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
