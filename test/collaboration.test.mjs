@@ -211,6 +211,35 @@ test('group memories update by revision and remain separate from topic and insta
   ctx.runtime.stop()
 })
 
+test('a delegated memory request from a group uses only the active human group message', async () => {
+  const ctx = setup()
+  const group = ctx.operator(() => ctx.board.createGroup({ name: 'Delegated group memory', members: [ctx.a.id, ctx.b.id] }))
+  const created = request(ctx, { group_id: group.id, brief: 'Remember in this group that the review window closes Friday.' })
+  await ctx.board.pump()
+  const context = ctx.board.state.contexts.get(ctx.scopeFor(created).contextId)
+  const message = ctx.board.state.messages.get(context.activeMessageId)
+  assert.equal(message.senderTopicId, null)
+  ctx.runtime.models.complete = async (_selection, { input }) => {
+    assert.doesNotMatch(input, /PRIVATE-TRANSCRIPT-CANARY/)
+    const parsed = JSON.parse(input)
+    assert.equal(parsed.scope, `group:${group.id}`)
+    if (parsed.phase === 'evidence_check') return JSON.stringify({ checks: [{ index: 1, supported: true, reason: 'The group operator requested this fact.' }] })
+    assert.deepEqual(parsed.evidence.messages.map(({ id }) => id), [message.id])
+    return JSON.stringify({ reason: 'Saved the group review window.', operations: [
+      { action: 'save', key: 'review.window', text: 'The review window closes Friday.', reason: 'Confirmed by the group operator.', evidence: [message.id] },
+    ] })
+  }
+  const tool = createTools(ctx.runtime, ctx.scopeFor(created)).find(({ name }) => name === 'superagent_memory')
+  await assert.rejects(tool.execute({ action: 'request', scope: 'instance' }), /cannot change the requested memory scope/)
+  const saved = await tool.execute({ action: 'request', scope: 'group' })
+  assert.equal(saved.scope, 'group')
+  assert.equal(saved.changed, true)
+  assert.equal(ctx.operator(() => ctx.board.group(group.id)).memory[0].source.messageId, message.id)
+  assert.deepEqual(ctx.topics.get(ctx.a.id).memory, [])
+  assert.deepEqual(ctx.topics.sharedMemory, [])
+  ctx.runtime.stop()
+})
+
 test('group Worker reports retain group context and are unavailable to nonmembers', async () => {
   const ctx = setup()
   const group = ctx.operator(() => ctx.board.createGroup({ name: 'Report scope fixture', members: [ctx.a.id, ctx.b.id] }))

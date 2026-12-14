@@ -101,6 +101,68 @@ test('new facts require fresh human evidence, not an assistant assertion or old 
   for (const id of ['u1', 'a1']) assert.throws(() => applyMemoryOperations([], { operations: [{ action: 'save', key: 'verified', text: 'Everything is verified.', evidence: [id], reason: 'Unjustified assertion.' }] }, evidence, {}, 30), /new human evidence/)
 })
 
+test('delegated edits require current human evidence, reject unreviewed plans and reject stale authorization', async () => {
+  const old = fact('release', 'Release needs Linux checks and human approval.', 'explicit')
+  const candidate = (id) => ({ reason: 'Release change.', operations: [operation(old, 'Release needs macOS checks.', [id])] })
+  let allowed = true
+  const human = { id: 'u2', role: 'user', text: 'Replace Linux with macOS checks in the saved fact.' }
+  const f = fixture({ entries: [old], generate: ({ input }, data) => {
+    const parsed = JSON.parse(input)
+    if (data.calls.length === 1) return JSON.stringify(candidate(`memory:${old.id}`))
+    assert.match(parsed.validation_feedback, /current human message/)
+    return JSON.stringify(candidate(human.id))
+  }, verify: (input) => {
+    allowed = false
+    return approved(input)
+  } })
+  await assert.rejects(f.manager.request('topic:a', {}, human, () => { assert.ok(allowed, 'Current human input changed') }), /Current human input changed/)
+  assert.equal(f.data.calls.length, 2)
+  assert.equal(f.data.checks.length, 1)
+  assert.deepEqual(f.data.entries, [old])
+  assert.deepEqual(f.data.review, {})
+})
+
+test('delegated restore requires the visible archived id and preserves the original text and key', async () => {
+  const old = fact('release', 'Require Windows, Linux and written approval.', 'explicit')
+  const archived = changeMemory([old], { action: 'archive', id: old.id, expected_revision: old.revision }, {}, 20).entry
+  const human = { id: 'u2', role: 'user', text: 'Restore the saved release fact.' }
+  const f = fixture({ entries: [archived], generate: ({ input }) => {
+    assert.equal(JSON.parse(input).archived[0].id, archived.id)
+    return JSON.stringify({ reason: 'Restored the saved fact.', operations: [{ action: 'restore', id: old.id, reason: 'Explicit restoration.', evidence: [human.id] }] })
+  } })
+  const result = await f.manager.request('topic:a', {}, human, () => {})
+  assert.deepEqual(result.entries.map(({ id, key, text, revision, status }) => [id, key, text, revision, status]), [[old.id, old.key, old.text, 3, 'active']])
+  assert.equal(f.data.checks[0].changes[0].action, 'restore')
+  assert.equal(f.data.entries[0].source.messageId, 'u2')
+})
+
+test('explicit references use earlier human context without sending assistant claims or a later message', async () => {
+  const human = { id: 'u2', role: 'user', text: 'Please remember the naming convention I just finalized.' }
+  const transcript = [message('u1', 'The final audit prefix is PX.'), message('a1', 'Invented override.', 'assistant'),
+    message('u2', human.text), message('u3', 'Queued ahead; says PY.')]
+  const f = fixture({ generate: ({ input }) => {
+    const evidence = JSON.parse(input).evidence.messages
+    assert.deepEqual(evidence.map(({ id, new: current }) => [id, current]), [['u1', false], ['u2', true]])
+    assert.doesNotMatch(input, /Invented override|Queued ahead/)
+    return JSON.stringify({ reason: 'Saved the prior convention at the user’s request.', operations: [
+      { action: 'save', key: 'audit.prefix', text: 'The audit prefix is PX.', evidence: ['u2', 'u1'], reason: 'User explicitly saved the previous decision.' },
+    ] })
+  } })
+  await f.manager.request('topic:a', {}, human, () => {}, () => transcript)
+  assert.deepEqual(f.data.entries[0].source.evidence, ['u2', 'u1'])
+  assert.equal(f.data.entries[0].source.messageId, 'u2')
+})
+
+test('a Router cannot reinterpret a single persona as shared instance memory', async () => {
+  const f = fixture({ generate: () => { throw new Error('wrong scope must not reach the model') } })
+  const human = { id: 'u1', role: 'user', text: '请把上一条项目事实保存到本分身的记忆。' }
+  const result = await f.manager.request('instance', {}, human, () => {})
+  assert.equal(result.scope, 'instance')
+  assert.equal(result.changed, false)
+  assert.equal(f.data.calls.length, 0)
+  assert.deepEqual(f.data.entries, [])
+})
+
 test('one repair receives the validator error and original evidence, then commits the grounded plan', async () => {
   const saved = { action: 'save', key: 'release.check', text: 'Verify releases on Linux.', evidence: ['u1'], reason: 'The user stated a lasting release requirement.' }
   const rejected = { ...saved, text: 'Unverified draft.', evidence: ['a1'] }

@@ -460,6 +460,45 @@ test('memory writes capture the caller message source and state writes cannot re
   ctx.runtime.stop()
 })
 
+test('one scoped memory request atomically corrects, archives and adds facts through the Router tool', async () => {
+  const ctx = setup()
+  const operator = (key, text) => ctx.topics.memoryAction(ctx.a.id, { action: 'save', key, text }, { kind: 'operator' }).entry
+  const release = operator('release', 'Check Windows and Linux, and get written approval.')
+  const exportFields = operator('export', 'Require a paragraph locator.')
+  const privatePeer = ctx.topics.memoryAction(ctx.b.id, { action: 'save', key: 'peer', text: 'PEER-PRIVATE-CANARY' }).entry
+  ctx.runtime.captureTopicInput(ctx.a.id, [{ id: 'edit', role: 'user', content: 'Replace Windows with macOS in the release fact, forget the export fact, and remember that the default threshold is 29.' }])
+  const calls = []
+  ctx.runtime.models.complete = async (_selection, { input }) => {
+    assert.doesNotMatch(input, /PEER-PRIVATE-CANARY|ROUTER-DRAFT/)
+    const decoded = JSON.parse(input)
+    calls.push(decoded)
+    assert.equal(ctx.topics.get(ctx.a.id).memoryRevision, 2, 'no partial writes during review')
+    if (decoded.phase === 'evidence_check') return JSON.stringify({ checks: decoded.changes.map(({ index }) => ({ index, supported: true, reason: 'Grounded in the current user message.' })) })
+    return JSON.stringify({ reason: 'Three requested changes.', operations: [
+      { action: 'save', id: release.id, text: 'Check macOS and Linux, and get written approval.', reason: 'Changed one platform.', evidence: ['edit'] },
+      { action: 'archive', id: exportFields.id, reason: 'Withdrawn by the user.', evidence: ['edit'] },
+      { action: 'save', key: 'threshold', text: 'The default threshold is 29.', reason: 'New lasting threshold.', evidence: ['edit'] },
+    ] })
+  }
+  const tool = ctx.aTools.get('superagent_memory')
+  await assert.rejects(tool.execute({ action: 'request', scope: 'group' }), /cannot change the requested memory scope/)
+  const result = await tool.execute({ action: 'request', text: 'ROUTER-DRAFT' })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[0].evidence.messages.map(({ id }) => id), ['edit'])
+  assert.equal(calls[1].mode, 'explicit')
+  assert.equal(result.changed, true)
+  assert.equal(result.entries.length, 3)
+  assert.equal(ctx.topics.get(ctx.a.id).memoryRevision, 3, 'one collection commit')
+  const restarted = new TopicRegistry(ctx.project.root)
+  const saved = restarted.get(ctx.a.id).memory
+  assert.deepEqual(saved.map(({ key, revision, status }) => [key, revision, status]), [['release', 2, 'active'], ['export', 2, 'archived'], ['threshold', 1, 'active']])
+  assert.equal(saved[0].id, release.id)
+  assert.ok(saved.every(({ source, protected: userSaved }) => source.kind === 'explicit' && source.messageId === 'edit' && source.topicId === ctx.a.id && userSaved))
+  assert.equal(restarted.get(ctx.b.id).memory[0].id, privatePeer.id)
+  assert.deepEqual(restarted.sharedMemory, [])
+  ctx.runtime.stop()
+})
+
 test('workers use the same bounded selection, retain late critical conditions and exclude another topic local facts', async () => {
   const ctx = setup()
   ctx.runtime.config.context = { maxChars: 2600 }
